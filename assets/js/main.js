@@ -196,12 +196,13 @@
 				arm();
 				var tbox = form.querySelector('[data-turnstile]');
 				var tok = form.querySelector('[name="cf-turnstile-response"]');
-				if (tbox && (!tok || !tok.value)) {
+				var terr = function () { var e2 = form.querySelector('input[name=ts_err]'); return e2 && e2.value; };
+				if (tbox && (!tok || !tok.value) && !terr()) {
 					var st = form.querySelector('.form-status');
 					st.hidden = false; st.classList.remove('is-error'); st.textContent = 'Checking the security step…';
 					var tries = 0, wait = setInterval(function () {
 						var t2 = form.querySelector('[name="cf-turnstile-response"]');
-						if ((t2 && t2.value) || ++tries > 40) { clearInterval(wait); if (t2 && t2.value) { form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true })); } else { st.classList.add('is-error'); st.textContent = 'Please complete the security check, then send again.'; } }
+						if ((t2 && t2.value) || terr() || ++tries > 40) { clearInterval(wait); if ((t2 && t2.value) || terr()) { form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true })); } else { st.classList.add('is-error'); st.textContent = 'Please complete the security check, then send again.'; } }
 					}, 400);
 					return;
 				}
@@ -248,8 +249,19 @@
 	function turnstileRender(box) {
 		if (box.dataset.done) return;
 		box.dataset.done = '1';
+		// Setup errors (domain not on the widget, wrong key, script blocked) are reported to the server,
+		// which then relies on its other bot checks instead of losing the inquiry.
+		var fail = function (code) {
+			var form = box.closest('form'); if (!form) return;
+			var inp = form.querySelector('input[name=ts_err]');
+			if (!inp) { inp = d.createElement('input'); inp.type = 'hidden'; inp.name = 'ts_err'; form.appendChild(inp); }
+			inp.value = String(code || 'error');
+		};
 		var go = function () {
-			window.turnstile.render(box, { sitekey: box.getAttribute('data-turnstile'), theme: 'auto', size: 'flexible', appearance: 'interaction-only' });
+			try {
+				window.turnstile.render(box, { sitekey: box.getAttribute('data-turnstile'), theme: 'auto', size: 'flexible', appearance: 'interaction-only',
+					'error-callback': function (code) { fail(code); return true; } });
+			} catch (x) { fail('render'); }
 		};
 		if (window.turnstile) { go(); return; }
 		tsQueue.push(go);
@@ -259,7 +271,9 @@
 		var sc = document.createElement('script');
 		sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ariaTsReady';
 		sc.async = true; sc.defer = true;
+		sc.onerror = function () { fail('load'); };
 		document.head.appendChild(sc);
+		setTimeout(function () { if (!window.turnstile) fail('load'); }, 12000);
 	}
 
 	/* ---------- Load more (articles) ---------- */

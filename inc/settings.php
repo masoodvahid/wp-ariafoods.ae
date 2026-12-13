@@ -71,6 +71,7 @@ add_action( 'admin_post_aria_settings', function () {
 			$new = array( 'ts_site' => '', 'ts_secret' => '' );
 		}
 		update_option( 'aria_mail', array_merge( $old, $new ), false );
+		delete_option( 'aria_ts_error' );
 	} elseif ( 'tpl' === $tab ) {
 		$def = aria_mail_tpl_defaults();
 		$new = array();
@@ -222,7 +223,7 @@ function aria_settings_page() {
 	$status = array(
 		array( __( 'Email', 'aria' ), $ms['smtp'] && $ms['user'] && $ms['pass'] ? 'SMTP' : 'PHP mail', $ms['smtp'] && $ms['user'] && $ms['pass'] ? 'ok' : 'warn' ),
 		array( 'Telegram', $tg['hooked'] ? sprintf( _n( '%d member', '%d members', count( (array) $tg['staff'] ), 'aria' ), count( (array) $tg['staff'] ) ) : __( 'off', 'aria' ), $tg['hooked'] ? 'ok' : 'off' ),
-		array( 'Turnstile', aria_turnstile_keys() ? __( 'on', 'aria' ) : __( 'off', 'aria' ), aria_turnstile_keys() ? 'ok' : 'off' ),
+		array( 'Turnstile', aria_turnstile_keys() ? ( aria_ts_problem() ? __( 'error', 'aria' ) : __( 'on', 'aria' ) ) : __( 'off', 'aria' ), aria_turnstile_keys() ? ( aria_ts_problem() ? 'warn' : 'ok' ) : 'off' ),
 	);
 	?>
 	<div class="wrap aria-set">
@@ -444,7 +445,17 @@ function aria_settings_tab_spam() {
 			<tr><th><label for="ts-site"><?php esc_html_e( 'Site key', 'aria' ); ?></label></th><td><input id="ts-site" class="regular-text" name="s[ts_site]" value="<?php echo esc_attr( aria_turnstile_site() ); ?>" autocomplete="off"></td></tr>
 			<tr><th><label for="ts-secret"><?php esc_html_e( 'Secret key', 'aria' ); ?></label></th><td><input id="ts-secret" class="regular-text" type="password" name="s[ts_secret]" autocomplete="new-password" placeholder="<?php echo aria_turnstile_secret() ? esc_attr__( 'saved – type to replace', 'aria' ) : ''; ?>">
 				<p><label><input type="checkbox" name="s[ts_clear]" value="1"> <?php esc_html_e( 'Turn Turnstile off (clear both keys)', 'aria' ); ?></label></p></td></tr>
-			<tr><th><?php esc_html_e( 'Status', 'aria' ); ?></th><td><?php echo aria_turnstile_keys() ? '<span class="ok">✓ ' . esc_html__( 'On', 'aria' ) . '</span>' : esc_html__( 'Off', 'aria' ); ?></td></tr>
+			<tr><th><?php esc_html_e( 'Status', 'aria' ); ?></th><td><?php
+			$tp = aria_ts_problem();
+			if ( aria_turnstile_keys() && $tp ) {
+				echo '<p style="color:#b32d2e;margin:0"><strong>' . esc_html( sprintf( __( 'The widget failed in a visitor’s browser (code %1$s, %2$s ago).', 'aria' ), $tp['code'], human_time_diff( $tp['time'] ) ) ) . '</strong></p>';
+				echo '<p class="description">' . esc_html( '110200' === $tp['code']
+					? __( 'ariafoods.ae is not in the widget’s hostname list. Cloudflare → Turnstile → this widget → Hostname management → add ariafoods.ae and www.ariafoods.ae.', 'aria' )
+					: __( 'Check that the site key belongs to a widget with ariafoods.ae in its hostnames. Forms keep working with the other bot checks meanwhile.', 'aria' ) ) . '</p>';
+			} else {
+				echo aria_turnstile_keys() ? '<span class="ok">✓ ' . esc_html__( 'On', 'aria' ) . '</span>' : esc_html__( 'Off', 'aria' );
+			}
+			?></td></tr>
 		</table>
 	</div>
 	<?php

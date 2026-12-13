@@ -143,8 +143,16 @@ function aria_handle_inquiry() {
 		$fail( __( 'Your request could not be sent. Please reload the page and try again.', 'aria' ) );
 	}
 	// Cloudflare Turnstile, when keys are set.
-	if ( aria_turnstile_keys() && ! aria_turnstile_ok( isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '' ) ) { // phpcs:ignore
-		$fail( __( 'Please complete the security check and send again.', 'aria' ) );
+	// A setup error on the widget (domain not added, wrong key, script blocked) must not cost real
+	// inquiries: the signed token, human check, honeypot, rate limit and content filter still apply.
+	$ts_tok = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : ''; // phpcs:ignore
+	$ts_err = isset( $_POST['ts_err'] ) ? sanitize_key( wp_unslash( $_POST['ts_err'] ) ) : ''; // phpcs:ignore
+	if ( aria_turnstile_keys() ) {
+		if ( '' === $ts_tok && $ts_err && preg_match( '/^(1[01]0[0-9]{3}|4000[0-9]{2}|load|render|error)$/', $ts_err ) ) {
+			update_option( 'aria_ts_error', array( 'time' => time(), 'code' => $ts_err ), false );
+		} elseif ( ! aria_turnstile_ok( $ts_tok ) ) {
+			$fail( __( 'Please complete the security check and send again.', 'aria' ) );
+		}
 	}
 
 	// Rate limit: 6 submissions per IP per hour.
@@ -273,6 +281,12 @@ function aria_turnstile_secret() {
 	}
 	$s = (array) get_option( 'aria_mail', array() );
 	return isset( $s['ts_secret'] ) ? (string) $s['ts_secret'] : '';
+}
+
+/** Last Turnstile setup error reported by a visitor's browser in the past 3 days, or null. */
+function aria_ts_problem() {
+	$e = get_option( 'aria_ts_error' );
+	return ( is_array( $e ) && ! empty( $e['time'] ) && time() - (int) $e['time'] < 3 * DAY_IN_SECONDS ) ? $e : null;
 }
 
 function aria_turnstile_keys() {

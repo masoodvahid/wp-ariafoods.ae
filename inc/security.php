@@ -156,9 +156,29 @@ add_action( 'send_headers', function () {
 	header( 'X-Frame-Options: SAMEORIGIN' );
 } );
 
-/* REST API only for signed-in users (the editor needs it; the public site does not). */
+/*
+ * REST API only for signed-in users (the editor needs it), except the namespaces that front-end
+ * features call for visitors: WP Statistics records each visit through /wp-json/wp-statistics/v2/hit,
+ * so blocking it left the statistics at zero. Add more with the 'aria_public_rest' filter.
+ */
+function aria_public_rest_namespaces() {
+	return (array) apply_filters( 'aria_public_rest', array( 'wp-statistics', 'oembed', 'contact-form-7', 'wc', 'jetpack' ) );
+}
+
 add_filter( 'rest_authentication_errors', function ( $result ) {
 	if ( ! empty( $result ) || is_user_logged_in() ) {
+		return $result;
+	}
+	$route = '';
+	if ( ! empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) {
+		$route = (string) $GLOBALS['wp']->query_vars['rest_route'];
+	} elseif ( isset( $_GET['rest_route'] ) ) { // phpcs:ignore
+		$route = sanitize_text_field( wp_unslash( $_GET['rest_route'] ) ); // phpcs:ignore
+	} elseif ( isset( $_SERVER['REQUEST_URI'] ) && preg_match( '#/' . preg_quote( rest_get_url_prefix(), '#' ) . '(/[^?]*)#', wp_unslash( $_SERVER['REQUEST_URI'] ), $m ) ) { // phpcs:ignore
+		$route = $m[1];
+	}
+	$ns = strtok( ltrim( $route, '/' ), '/' );
+	if ( $ns && in_array( $ns, aria_public_rest_namespaces(), true ) ) {
 		return $result;
 	}
 	return new WP_Error( 'rest_not_found', 'Not found', array( 'status' => 404 ) );
